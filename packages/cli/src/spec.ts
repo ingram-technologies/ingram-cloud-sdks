@@ -66,13 +66,13 @@ interface RawOperation {
 	responses?: Record<string, { content?: Record<string, unknown> }>;
 }
 
-const require_ = createRequire(import.meta.url);
+const localRequire = createRequire(import.meta.url);
 
 let cached: Spec | null = null;
 
 /** The snapshot, read once per process. */
 export function loadSpec(): Spec {
-	if (!cached) cached = require_("../openapi.json") as Spec;
+	if (!cached) cached = localRequire("../openapi.json") as Spec;
 	return cached;
 }
 

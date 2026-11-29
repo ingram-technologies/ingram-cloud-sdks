@@ -100,7 +100,7 @@ type Env = Record<string, string | undefined>;
  *  `config.ts` uses for the credentials file) on unix, `%LOCALAPPDATA%` (not
  *  `%APPDATA%`) on Windows: a cache belongs where the OS expects disposable,
  *  regenerable state, not alongside the login. */
-export function cachePath(
+function cachePath(
 	profile: string,
 	env: Env = process.env,
 	platform = process.platform,
@@ -138,7 +138,7 @@ export function readCache(profile: string, env: Env = process.env): CacheEntry[]
 	}
 }
 
-export function writeCache(
+function writeCache(
 	profile: string,
 	entries: readonly CacheEntry[],
 	env: Env = process.env,

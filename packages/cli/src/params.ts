@@ -24,7 +24,7 @@ export interface FlagSpec {
 export const flagName = (property: string) => property.replace(/_/g, "-");
 
 /** The wire property for a flag name. Inverse of {@link flagName}. */
-export const propertyName = (flag: string) => flag.replace(/-/g, "_");
+const propertyName = (flag: string) => flag.replace(/-/g, "_");
 
 function briefFor(name: string, schema: SpecSchema, required: boolean): string {
 	const type =

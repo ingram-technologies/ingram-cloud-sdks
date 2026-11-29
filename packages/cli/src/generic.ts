@@ -28,7 +28,7 @@ import type { Operation } from "./spec.js";
 
 /** Flags every command carries. Names chosen to not collide with any wire
  *  property; `app.test.ts` fails if the API ever introduces one that does. */
-export const COMMON_FLAGS = {
+const COMMON_FLAGS = {
 	json: {
 		kind: "boolean" as const,
 		brief: "Print the raw response, even on a terminal",
