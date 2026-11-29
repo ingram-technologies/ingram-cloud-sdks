@@ -49,8 +49,8 @@
 		"@ingram-cloud/ai-sdk": "^3.0.0"
 	},
 	"devDependencies": {
-		"ai": "^7.0.85",
-		"eve": "^0.47.3"
+		"ai": "^7.0.184",
+		"eve": "^0.47.7"
 	},
 	"peerDependencies": {
 		"ai": "^7.0.0",

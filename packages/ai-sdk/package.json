@@ -49,11 +49,11 @@
 		"prepack": "bun run build"
 	},
 	"dependencies": {
-		"@ai-sdk/openai": "^4.0.52",
-		"@ai-sdk/provider": "^4.0.9"
+		"@ai-sdk/openai": "^4.0.125",
+		"@ai-sdk/provider": "^4.0.39"
 	},
 	"devDependencies": {
-		"ai": "^7.0.85"
+		"ai": "^7.0.184"
 	},
 	"peerDependencies": {
 		"ai": "^7.0.0"
