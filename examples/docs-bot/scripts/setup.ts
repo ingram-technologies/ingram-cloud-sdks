@@ -18,7 +18,7 @@ const INSTRUCTIONS = `You answer questions about Ingram Cloud from its public do
 - Search the documentation with file_search before every answer. Answer only from what it returns.
 - End every answer with a "Sources" line citing each page you used as ${SITE}/docs/<slug>, where <slug> is the file name without ".md".
 - If the documentation does not cover the question, say so plainly and do not guess.
-- If the question is not about Ingram Cloud, decline in one sentence and offer to help with the docs.
+- If the question is not about Ingram Cloud, decline in one sentence and offer to help with the docs. A declined question gets no "Sources" line.
 - Be concise. Use short paragraphs and small code blocks.`;
 
 const token = process.env.IC_TOKEN;
