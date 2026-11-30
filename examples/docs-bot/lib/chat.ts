@@ -15,19 +15,39 @@ function rateLimited(ip: string): boolean {
 	return recent.length > LIMIT;
 }
 
-// Bounds what a visitor can send: the whole conversation travels every turn.
+// The browser resends the whole conversation every turn, so it is bounded here:
+// only text travels upstream, a visitor's message is capped, and only the last
+// turns are kept. Earlier assistant replies are trimmed, never refused, so a long
+// answer cannot make the next question fail.
+const KEEP_MESSAGES = 10;
+const TextPart = z.object({ type: z.literal("text"), text: z.string() });
 const Body = z.object({
 	messages: z
 		.array(
-			z.object({
-				id: z.string(),
-				role: z.enum(["user", "assistant"]),
-				parts: z.array(z.object({ type: z.string(), text: z.string().max(2000).optional() }).loose()).max(20),
-			}),
+			z.discriminatedUnion("role", [
+				z.object({
+					id: z.string(),
+					role: z.literal("user"),
+					parts: z.array(TextPart.extend({ text: z.string().max(2000) })).min(1).max(4),
+				}),
+				// An assistant message may carry tool and step parts too; only its text is kept.
+				z.object({ id: z.string(), role: z.literal("assistant"), parts: z.array(z.looseObject({ type: z.string() })).max(50) }),
+			]),
 		)
 		.min(1)
-		.max(20),
+		.max(100),
 });
+
+function toUpstream(messages: z.infer<typeof Body>["messages"]): UIMessage[] {
+	return messages.slice(-KEEP_MESSAGES).map((m) => ({
+		id: m.id,
+		role: m.role,
+		parts: m.parts.flatMap((p) => {
+			const text = TextPart.safeParse(p);
+			return text.success ? [{ type: "text" as const, text: text.data.text.slice(0, 4000) }] : [];
+		}),
+	}));
+}
 
 export async function handleChat(req: Request) {
 	const ip = req.headers.get("x-forwarded-for")?.split(",")[0].trim() ?? "local";
@@ -45,7 +65,7 @@ export async function handleChat(req: Request) {
 	});
 	const result = streamText({
 		model: ingram(""),
-		messages: await convertToModelMessages(body.data.messages as UIMessage[]),
+		messages: await convertToModelMessages(toUpstream(body.data.messages)),
 	});
 	return result.toUIMessageStreamResponse();
 }

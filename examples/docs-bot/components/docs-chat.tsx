@@ -50,7 +50,13 @@ export function DocsChat({ api = "/api/chat" }: { api?: string }) {
 					{m.parts.map((p) => (p.type === "text" ? p.text : "")).join("")}
 				</div>
 			))}
-			{error && <p style={{ color: "#ef4444" }}>{error.message}</p>}
+			{error && (
+				<p role="alert" style={{ color: "#ef4444" }}>
+					{error.message.includes("Too many")
+						? "That was a lot of questions in a minute. Wait a moment, then ask again."
+						: "The assistant could not answer just now. Ask again in a moment."}
+				</p>
+			)}
 		</div>
 	);
 }
