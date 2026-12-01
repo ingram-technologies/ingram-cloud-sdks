@@ -18,12 +18,9 @@ const SMITH_EXTERNAL_ID = "docs-bot";
 const SITE_PAGES = [
 	"/",
 	"/pricing",
-	"/about",
 	"/about/trust",
 	"/about/features",
 	"/about/compare",
-	"/about/solutions",
-	"/why",
 	"/partners",
 	"/customer-stories",
 	"/customer-stories/financica",
@@ -116,11 +113,12 @@ const docs = [...pages, ...(await loadSitePages())];
 const stores = await ic.vectorStores.list({ limit: 100 });
 const store = stores.data.find((s) => s.name === STORE_NAME) ?? (await ic.vectorStores.create({ name: STORE_NAME }));
 
-// Files: replace same-named uploads so a rerun refreshes the content.
-// shortcut: a page removed from the site keeps its old file in the store; delete it by hand until removals are common.
+// Files: replace same-named uploads so a rerun refreshes the content, and drop
+// site pages no longer listed (the "site-" prefix marks them as this script's).
 const existing = await ic.files.list({ limit: 100 });
 const names = new Set(docs.map((d) => d.filename));
-for (const f of existing.data) if (names.has(f.filename)) await ic.files.delete(f.id);
+for (const f of existing.data)
+	if (names.has(f.filename) || f.filename.startsWith("site-")) await ic.files.delete(f.id);
 for (const doc of docs) {
 	const file = await ic.files.upload(new Blob([doc.text], { type: "text/markdown" }), { filename: doc.filename });
 	await ic.vectorStores.files.create(store.id, { file_id: file.id });
