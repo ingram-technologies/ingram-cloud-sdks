@@ -6,7 +6,9 @@ import { useState } from "react";
 // Self-contained: sizes to its container and inherits text color and font, so it
 // is an inline block, a search box that grows into a conversation below it; it sits in any page, light or dark. `api` is the route that streams the reply.
 export function DocsChat({ api = "/api/chat" }: { api?: string }) {
-	const { messages, sendMessage, status, error } = useChat({ transport: new DefaultChatTransport({ api }) });
+	const { messages, sendMessage, status, error } = useChat({
+		transport: new DefaultChatTransport({ api }),
+	});
 	const [input, setInput] = useState("");
 	const busy = status === "submitted" || status === "streaming";
 	const line = "1px solid rgba(128,128,128,.35)";
@@ -26,11 +28,27 @@ export function DocsChat({ api = "/api/chat" }: { api?: string }) {
 					value={input}
 					onChange={(e) => setInput(e.target.value)}
 					placeholder="How do I create a smith?"
-					style={{ flex: 1, minWidth: 0, padding: "8px 12px", borderRadius: 8, border: line, background: "transparent", color: "inherit", font: "inherit" }}
+					style={{
+						flex: 1,
+						minWidth: 0,
+						padding: "8px 12px",
+						borderRadius: 8,
+						border: line,
+						background: "transparent",
+						color: "inherit",
+						font: "inherit",
+					}}
 				/>
 				<button
 					disabled={busy}
-					style={{ padding: "8px 16px", borderRadius: 8, border: line, background: "rgba(128,128,128,.25)", color: "inherit", font: "inherit" }}
+					style={{
+						padding: "8px 16px",
+						borderRadius: 8,
+						border: line,
+						background: "rgba(128,128,128,.25)",
+						color: "inherit",
+						font: "inherit",
+					}}
 				>
 					{busy ? "…" : "Ask"}
 				</button>
@@ -44,7 +62,8 @@ export function DocsChat({ api = "/api/chat" }: { api?: string }) {
 						borderRadius: 12,
 						whiteSpace: "pre-wrap",
 						border: line,
-						background: m.role === "user" ? "rgba(128,128,128,.15)" : "transparent",
+						background:
+							m.role === "user" ? "rgba(128,128,128,.15)" : "transparent",
 					}}
 				>
 					{m.parts.map((p) => (p.type === "text" ? p.text : "")).join("")}

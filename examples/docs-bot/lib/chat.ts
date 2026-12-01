@@ -28,10 +28,17 @@ const Body = z.object({
 				z.object({
 					id: z.string(),
 					role: z.literal("user"),
-					parts: z.array(TextPart.extend({ text: z.string().max(2000) })).min(1).max(4),
+					parts: z
+						.array(TextPart.extend({ text: z.string().max(2000) }))
+						.min(1)
+						.max(4),
 				}),
 				// An assistant message may carry tool and step parts too; only its text is kept.
-				z.object({ id: z.string(), role: z.literal("assistant"), parts: z.array(z.looseObject({ type: z.string() })).max(50) }),
+				z.object({
+					id: z.string(),
+					role: z.literal("assistant"),
+					parts: z.array(z.looseObject({ type: z.string() })).max(50),
+				}),
 			]),
 		)
 		.min(1)
@@ -44,23 +51,32 @@ function toUpstream(messages: z.infer<typeof Body>["messages"]): UIMessage[] {
 		role: m.role,
 		parts: m.parts.flatMap((p) => {
 			const text = TextPart.safeParse(p);
-			return text.success ? [{ type: "text" as const, text: text.data.text.slice(0, 4000) }] : [];
+			return text.success
+				? [{ type: "text" as const, text: text.data.text.slice(0, 4000) }]
+				: [];
 		}),
 	}));
 }
 
 export async function handleChat(req: Request) {
 	const ip = req.headers.get("x-forwarded-for")?.split(",")[0].trim() ?? "local";
-	if (rateLimited(ip)) return Response.json({ error: "Too many requests" }, { status: 429 });
+	if (rateLimited(ip))
+		return Response.json({ error: "Too many requests" }, { status: 429 });
 
 	const body = Body.safeParse(await req.json().catch(() => null));
 	if (!body.success) return Response.json({ error: "Invalid body" }, { status: 400 });
 
 	// The tenant token stays here. Memory is off on the agent, so one shared smith
 	// serves concurrent visitors and the full message list is the only context.
+	const { IC_TOKEN, IC_SMITH_ID } = process.env;
+	if (!IC_TOKEN || !IC_SMITH_ID)
+		return Response.json(
+			{ error: "IC_TOKEN and IC_SMITH_ID are not set" },
+			{ status: 503 },
+		);
 	const ingram = createIngramCloud({
-		apiKey: process.env.IC_TOKEN!,
-		smithId: process.env.IC_SMITH_ID!,
+		apiKey: IC_TOKEN,
+		smithId: IC_SMITH_ID,
 		baseURL: process.env.IC_BASE_URL && `${process.env.IC_BASE_URL}/v1`,
 	});
 	const result = streamText({

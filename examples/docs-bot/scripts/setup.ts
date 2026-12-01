@@ -60,10 +60,19 @@ type Doc = { filename: string; text: string };
 
 const withSource = (url: string, text: string) => `Source: ${url}\n\n${text}`;
 
-const ENTITIES: Record<string, string> = { amp: "&", lt: "<", gt: ">", quot: '"', apos: "'", nbsp: " " };
+const ENTITIES: Record<string, string> = {
+	amp: "&",
+	lt: "<",
+	gt: ">",
+	quot: '"',
+	apos: "'",
+	nbsp: " ",
+};
 const decode = (s: string) =>
 	s
-		.replace(/&#x([0-9a-f]+);/gi, (_, h: string) => String.fromCodePoint(Number.parseInt(h, 16)))
+		.replace(/&#x([0-9a-f]+);/gi, (_, h: string) =>
+			String.fromCodePoint(Number.parseInt(h, 16)),
+		)
 		.replace(/&#(\d+);/g, (_, d: string) => String.fromCodePoint(Number(d)))
 		.replace(/&(\w+);/g, (m, name: string) => ENTITIES[name] ?? m);
 
@@ -75,7 +84,10 @@ function pageText(html: string): string {
 		.replace(/<(script|style|svg|noscript)[\s\S]*?<\/\1>/gi, "")
 		.replace(/<h([1-6])[^>]*>/gi, (_, n: string) => `\n\n${"#".repeat(Number(n))} `)
 		.replace(/<li[^>]*>/gi, "\n- ")
-		.replace(/<\/(p|div|section|h[1-6]|tr|ul|ol|table|dt|dd|figure|header|footer|blockquote|pre)>/gi, "\n")
+		.replace(
+			/<\/(p|div|section|h[1-6]|tr|ul|ol|table|dt|dd|figure|header|footer|blockquote|pre)>/gi,
+			"\n",
+		)
 		.replace(/<br\s*\/?>/gi, "\n")
 		.replace(/<\/t[dh]>/gi, " | ")
 		.replace(/<[^>]+>/g, "");
@@ -92,7 +104,10 @@ async function loadSitePages(): Promise<Doc[]> {
 			const res = await fetch(`${SITE}${path}`);
 			if (!res.ok) throw new Error(`${path}: ${res.status}`);
 			const slug = path === "/" ? "home" : path.slice(1).replaceAll("/", "-");
-			return { filename: `site-${slug}.md`, text: withSource(`${SITE}${path}`, pageText(await res.text())) };
+			return {
+				filename: `site-${slug}.md`,
+				text: withSource(`${SITE}${path}`, pageText(await res.text())),
+			};
 		}),
 	);
 }
@@ -103,15 +118,20 @@ async function loadDocs(dir?: string): Promise<Doc[]> {
 		return Promise.all(
 			names.map(async (filename) => ({
 				filename,
-				text: withSource(`${SITE}/docs/${filename.replace(/\.md$/, "")}`, await readFile(`${dir}/${filename}`, "utf8")),
+				text: withSource(
+					`${SITE}/docs/${filename.replace(/\.md$/, "")}`,
+					await readFile(`${dir}/${filename}`, "utf8"),
+				),
 			})),
 		);
 	}
 	const index = await (await fetch(`${SITE}/llms.txt`)).text();
-	const urls = [...index.matchAll(/\]\((https:\/\/cloud\.ingram\.tech\/docs\/[\w-]+\.md)\)/g)].map((m) => m[1]);
+	const urls = [
+		...index.matchAll(/\]\((https:\/\/cloud\.ingram\.tech\/docs\/[\w-]+\.md)\)/g),
+	].map((m) => m[1]);
 	return Promise.all(
 		urls.map(async (url) => ({
-			filename: url.split("/").pop()!,
+			filename: url.slice(url.lastIndexOf("/") + 1),
 			text: withSource(url.replace(/\.md$/, ""), await (await fetch(url)).text()),
 		})),
 	);
@@ -123,16 +143,22 @@ const docs = [...pages, ...(await loadSitePages())];
 
 // Store: reuse by name.
 const stores = await ic.vectorStores.list({ limit: 100 });
-const store = stores.data.find((s) => s.name === STORE_NAME) ?? (await ic.vectorStores.create({ name: STORE_NAME }));
+const store =
+	stores.data.find((s) => s.name === STORE_NAME) ??
+	(await ic.vectorStores.create({ name: STORE_NAME }));
 
 // Files: replace same-named uploads so a rerun refreshes the content, and drop
 // site pages no longer listed (the "site-" prefix marks them as this script's).
 const existing = await ic.files.list({ limit: 100 });
 const names = new Set(docs.map((d) => d.filename));
 for (const f of existing.data)
-	if (names.has(f.filename) || f.filename.startsWith("site-")) await ic.files.delete(f.id);
+	if (names.has(f.filename) || f.filename.startsWith("site-"))
+		await ic.files.delete(f.id);
 for (const doc of docs) {
-	const file = await ic.files.upload(new Blob([doc.text], { type: "text/markdown" }), { filename: doc.filename });
+	const file = await ic.files.upload(
+		new Blob([doc.text], { type: "text/markdown" }),
+		{ filename: doc.filename },
+	);
 	await ic.vectorStores.files.create(store.id, { file_id: file.id });
 }
 
@@ -145,7 +171,8 @@ for (let i = 0; i < 120; i++) {
 }
 const failed = files.filter((f) => f.status !== "completed");
 console.error(`indexed ${files.length - failed.length}/${files.length} pages`);
-for (const f of failed) console.error(`  ${f.id}: ${f.status} ${f.last_error?.code ?? ""}`);
+for (const f of failed)
+	console.error(`  ${f.id}: ${f.status} ${f.last_error?.code ?? ""}`);
 if (failed.length) throw new Error("Some pages failed indexing");
 
 // Agent: file_search over this store only, memory off so one smith serves every visitor.
@@ -168,6 +195,7 @@ await ic.agents.rollout(agent.id, { version: version.version, percent: 100 });
 // Smith: one, shared by every visitor.
 const smiths = await ic.smiths.list({ external_id: SMITH_EXTERNAL_ID });
 const smith =
-	smiths.data[0] ?? (await ic.smiths.create({ external_id: SMITH_EXTERNAL_ID, agent_id: agent.id }));
+	smiths.data[0] ??
+	(await ic.smiths.create({ external_id: SMITH_EXTERNAL_ID, agent_id: agent.id }));
 
 console.log(`IC_SMITH_ID=${smith.id}`);
