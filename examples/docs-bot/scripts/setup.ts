@@ -1,7 +1,9 @@
-// One-time (and rerunnable) setup: a vector store of the public docs, an agent that
-// can only search it, and one shared smith. Prints the ids for .env.local.
+// One-time (and rerunnable) setup: a vector store of the public docs and site pages,
+// an agent that can only search it, and one shared smith. Prints the ids for .env.local.
 //
 //   bun run setup [docs-dir]   # a folder of *.md files; default: the pages llms.txt lists
+//
+// Every file starts with a "Source: <url>" line, so the agent cites a page by its URL.
 import { IngramCloud } from "@ingram-cloud/sdk/client";
 import type { ICVectorStoreFile } from "@ingram-cloud/sdk/responses";
 import { readdir, readFile } from "node:fs/promises";
@@ -12,12 +14,32 @@ const STORE_NAME = "docs-bot";
 const AGENT_SLUG = "docs-bot";
 const SMITH_EXTERNAL_ID = "docs-bot";
 
-// The instructions are public the moment a visitor asks for them: nothing secret here.
-const INSTRUCTIONS = `You answer questions about Ingram Cloud from its public documentation, and nothing else.
+// The public site pages beside the docs: pricing, trust and data residency, legal terms.
+const SITE_PAGES = [
+	"/",
+	"/pricing",
+	"/about",
+	"/about/trust",
+	"/about/features",
+	"/about/compare",
+	"/about/solutions",
+	"/why",
+	"/partners",
+	"/customer-stories",
+	"/customer-stories/financica",
+	"/customer-stories/fabrile",
+	"/customer-stories/integrain",
+	"/legal/subprocessors",
+	"/legal/dpa",
+	"/terms",
+];
 
-- Search the documentation with file_search before every answer. Answer only from what it returns.
-- End every answer with a "Sources" line citing each page you used as ${SITE}/docs/<slug>, where <slug> is the file name without ".md".
-- If the documentation does not cover the question, say so plainly and do not guess.
+// The instructions are public the moment a visitor asks for them: nothing secret here.
+const INSTRUCTIONS = `You answer questions about Ingram Cloud from its public documentation and website, and nothing else.
+
+- Search with file_search before every answer. Answer only from what it returns.
+- Each file starts with a "Source:" line holding its page's URL. End every answer with a "Sources" line listing the URL of each page you used, separated by commas.
+- If the pages do not cover the question, say so plainly and do not guess.
 - If the question is not about Ingram Cloud, decline in one sentence and offer to help with the docs. A declined question gets no "Sources" line.
 - Be concise. Use short paragraphs and small code blocks.`;
 
@@ -27,28 +49,75 @@ const ic = new IngramCloud({ token, baseURL: process.env.IC_BASE_URL });
 
 type Doc = { filename: string; text: string };
 
+const withSource = (url: string, text: string) => `Source: ${url}\n\n${text}`;
+
+const ENTITIES: Record<string, string> = { amp: "&", lt: "<", gt: ">", quot: '"', apos: "'", nbsp: " " };
+const decode = (s: string) =>
+	s
+		.replace(/&#x([0-9a-f]+);/gi, (_, h: string) => String.fromCodePoint(Number.parseInt(h, 16)))
+		.replace(/&#(\d+);/g, (_, d: string) => String.fromCodePoint(Number(d)))
+		.replace(/&(\w+);/g, (m, name: string) => ENTITIES[name] ?? m);
+
+// shortcut: regex text extraction of the server-rendered <main>, enough for search; use an HTML parser if a page's text comes out wrong.
+function pageText(html: string): string {
+	const title = decode(html.match(/<title>([^<]*)<\/title>/i)?.[1] ?? "");
+	const main = html.match(/<main[\s\S]*?<\/main>/i)?.[0] ?? html;
+	const text = main
+		.replace(/<(script|style|svg|noscript)[\s\S]*?<\/\1>/gi, "")
+		.replace(/<h([1-6])[^>]*>/gi, (_, n: string) => `\n\n${"#".repeat(Number(n))} `)
+		.replace(/<li[^>]*>/gi, "\n- ")
+		.replace(/<\/(p|div|section|h[1-6]|tr|ul|ol|table|dt|dd|figure|header|footer|blockquote|pre)>/gi, "\n")
+		.replace(/<br\s*\/?>/gi, "\n")
+		.replace(/<\/t[dh]>/gi, " | ")
+		.replace(/<[^>]+>/g, "");
+	const lines = decode(text)
+		.split("\n")
+		.map((l) => l.replace(/[ \t]+/g, " ").trim())
+		.filter(Boolean);
+	return `# ${title}\n\n${lines.join("\n")}`;
+}
+
+async function loadSitePages(): Promise<Doc[]> {
+	return Promise.all(
+		SITE_PAGES.map(async (path) => {
+			const res = await fetch(`${SITE}${path}`);
+			if (!res.ok) throw new Error(`${path}: ${res.status}`);
+			const slug = path === "/" ? "home" : path.slice(1).replaceAll("/", "-");
+			return { filename: `site-${slug}.md`, text: withSource(`${SITE}${path}`, pageText(await res.text())) };
+		}),
+	);
+}
+
 async function loadDocs(dir?: string): Promise<Doc[]> {
 	if (dir) {
 		const names = (await readdir(dir)).filter((n) => n.endsWith(".md"));
 		return Promise.all(
-			names.map(async (filename) => ({ filename, text: await readFile(`${dir}/${filename}`, "utf8") })),
+			names.map(async (filename) => ({
+				filename,
+				text: withSource(`${SITE}/docs/${filename.replace(/\.md$/, "")}`, await readFile(`${dir}/${filename}`, "utf8")),
+			})),
 		);
 	}
 	const index = await (await fetch(`${SITE}/llms.txt`)).text();
 	const urls = [...index.matchAll(/\]\((https:\/\/cloud\.ingram\.tech\/docs\/[\w-]+\.md)\)/g)].map((m) => m[1]);
 	return Promise.all(
-		urls.map(async (url) => ({ filename: url.split("/").pop()!, text: await (await fetch(url)).text() })),
+		urls.map(async (url) => ({
+			filename: url.split("/").pop()!,
+			text: withSource(url.replace(/\.md$/, ""), await (await fetch(url)).text()),
+		})),
 	);
 }
 
-const docs = await loadDocs(process.argv[2] ?? process.env.DOCS_DIR);
-if (!docs.length) throw new Error("No docs pages found");
+const pages = await loadDocs(process.argv[2] ?? process.env.DOCS_DIR);
+if (!pages.length) throw new Error("No docs pages found");
+const docs = [...pages, ...(await loadSitePages())];
 
 // Store: reuse by name.
 const stores = await ic.vectorStores.list({ limit: 100 });
 const store = stores.data.find((s) => s.name === STORE_NAME) ?? (await ic.vectorStores.create({ name: STORE_NAME }));
 
 // Files: replace same-named uploads so a rerun refreshes the content.
+// shortcut: a page removed from the site keeps its old file in the store; delete it by hand until removals are common.
 const existing = await ic.files.list({ limit: 100 });
 const names = new Set(docs.map((d) => d.filename));
 for (const f of existing.data) if (names.has(f.filename)) await ic.files.delete(f.id);

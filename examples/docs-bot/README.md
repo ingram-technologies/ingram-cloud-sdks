@@ -24,7 +24,7 @@ A chatbot that answers questions about Ingram Cloud from its public documentatio
 2. Copy `.env.example` to `.env.local` and set `IC_TOKEN` to a tenant-admin token for your project. For a local API, also set `IC_BASE_URL`.
 3. `bun run setup`, then put the `IC_SMITH_ID` it prints in `.env.local`. Rerunning refreshes the docs and the agent and reuses the smith.
 
-`bun run setup ./docs` indexes a local folder of `*.md` files instead of the pages `https://cloud.ingram.tech/llms.txt` lists. `IC_MODEL` picks the agent's model.
+Setup indexes the docs pages `https://cloud.ingram.tech/llms.txt` lists and the public site pages named in `SITE_PAGES` (pricing, trust, legal). `bun run setup ./docs` takes the docs from a local folder of `*.md` files instead. `IC_MODEL` picks the agent's model.
 
 ## Run
 
