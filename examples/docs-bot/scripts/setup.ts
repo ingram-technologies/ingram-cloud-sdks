@@ -19,7 +19,6 @@ const SITE_PAGES = [
 	"/",
 	"/pricing",
 	"/about/trust",
-	"/about/features",
 	"/about/compare",
 	"/partners",
 	"/customer-stories",
