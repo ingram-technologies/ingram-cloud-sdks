@@ -1,4 +1,4 @@
-import { describe, expect, it, vi } from "vitest";
+import { afterEach, describe, expect, it, vi } from "vitest";
 
 import { print, renderList, renderObject } from "../src/output";
 import { exitCodeFor, messageFor, reportError } from "../src/errors";
@@ -108,5 +108,36 @@ describe("errors", () => {
 		expect(spy).toHaveBeenCalledWith("error: Not signed in. Run: ic login\n");
 		expect(code).toBe(3);
 		spy.mockRestore();
+	});
+});
+
+describe("billing refusals", () => {
+	afterEach(() => vi.unstubAllEnvs());
+
+	it("turns card_required into the command that starts a card setup", () => {
+		vi.stubEnv("IC_CONSOLE_BASE", "https://console.test");
+		const refusal = Object.assign(new Error("x"), {
+			status: 402,
+			code: "card_required",
+			requestId: "req_1",
+			detail: "This organization has no verified card.",
+		});
+		expect(messageFor(refusal)).toBe(
+			"This organization needs a card before it can run agents. There's no charge, and it unlocks €10 in credit. Run:\n" +
+				"  ic organization billing setup --return-url 'https://console.test/console/settings/billing?setup={CHECKOUT_SESSION_ID}'\n" +
+				"then open the url it prints.",
+		);
+	});
+
+	it("turns insufficient_credits into the out-of-credits line and the Billing address", () => {
+		vi.stubEnv("IC_CONSOLE_BASE", "https://console.test");
+		const refusal = Object.assign(new Error("x"), {
+			status: 402,
+			code: "insufficient_credits",
+			detail: "This organization is out of credits.",
+		});
+		expect(messageFor(refusal)).toBe(
+			"This organization is out of credits.\n  https://console.test/console/settings/billing",
+		);
 	});
 });
