@@ -4,12 +4,13 @@ import { hostname } from "node:os";
 import { createInterface } from "node:readline/promises";
 import { spawn } from "node:child_process";
 
+import { BalanceOut } from "@ingram-cloud/sdk/zod";
 import { buildCommand } from "@stricli/core";
 import type { CommandContext } from "@stricli/core";
 
 import { DEFAULT_BASE_URL, consoleBase, loadConfig, saveConfig } from "../config.js";
 import { openSession } from "../client.js";
-import { messageFor, reportError } from "../errors.js";
+import { cardSetupInstruction, messageFor, reportError } from "../errors.js";
 
 /**
  * Sign in through the browser, so nobody pastes a key.
@@ -148,6 +149,22 @@ export async function redeem(
 	return (await res.json()) as TokenResponse;
 }
 
+/** Whether a card would unlock the welcome credit (no card on file, nothing to
+ *  spend), read with the organization key just stored. A failed read answers no:
+ *  the sign-in already succeeded, and a refused run prints the same instruction. */
+async function canUnlockCredit(profile: string): Promise<boolean> {
+	try {
+		const session = openSession({ profile, apiVersion: "2026-05-01" });
+		const path = "/organization/billing/balance";
+		const balance = BalanceOut.parse(
+			await session.ic.json<unknown>("GET", path, { token: session.token(path) }),
+		);
+		return !balance.stripe_customer && balance.balance_cents <= 0;
+	} catch {
+		return false;
+	}
+}
+
 export const loginCommand = buildCommand({
 	func: async function (
 		this: CommandContext,
@@ -205,6 +222,9 @@ export const loginCommand = buildCommand({
 			process.stderr.write(
 				`Signed in to ${granted.organization_id}. Next: ic project use <name>\n`,
 			);
+			if (await canUnlockCredit(name)) {
+				process.stderr.write(`${cardSetupInstruction(consoleUrl)}\n`);
+			}
 		} catch (error) {
 			process.exitCode = reportError(error);
 		}
