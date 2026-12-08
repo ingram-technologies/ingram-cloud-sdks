@@ -36,3 +36,7 @@ jobs:
                     git ls-remote --exit-code origin "refs/tags/$tag" > /dev/null || { git tag "$tag" && git push origin "$tag"; } || failed=1
                   done
                   exit "$failed"
+            - name: Tell the Cloud repo a release shipped
+              run: gh workflow run sdk-lock.yml -R ingram-technologies/cloud.ingram.tech --ref main
+              env:
+                  GH_TOKEN: ${{ secrets.CLOUD_DISPATCH_TOKEN }}
