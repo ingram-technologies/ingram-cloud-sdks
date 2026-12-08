@@ -4,8 +4,10 @@
  * Two event surfaces ride the native `{v:1}` envelope and are deliberately NOT in
  * `openapi.json`: OpenAPI can't describe an SSE frame sequence (even OpenAI's own
  * spec doesn't type its stream chunks — SDKs hand-define them). So these live
- * here, hand-authored, and must be kept in step with
- * `web/src/content/docs/events.md` (the canonical catalog).
+ * here, hand-authored. {@link EVENT_TYPES} is the source of truth for which feed
+ * event types exist: the API's `recordEvent` takes an {@link EventType}, so the
+ * API cannot emit a type missing here. The Cloud repo's
+ * `web/src/content/docs/events.md` documents the list.
  *
  * 1. {@link webhookEvent} — the append-only feed / webhook delivery envelope
  *    (`GET /v1/events`, signed webhook POSTs).
@@ -45,6 +47,40 @@ export const EVENT_TYPES = [
 	"email.send_failed",
 	"whatsapp.send_failed",
 	"webhook.test",
+	// Config-plane resources and the runtime work they start.
+	"mcp_server.created",
+	"mcp_server.updated",
+	"mcp_server.deleted",
+	"vector_store.created",
+	"vector_store.deleted",
+	"vector_store.file.completed",
+	"vector_store.file.failed",
+	"sandbox.started",
+	// Administrative audit: who changed a token, a credential, or what a smith runs.
+	"token.created",
+	"token.revoked",
+	"provider.updated",
+	"provider.deleted",
+	"model_key.updated",
+	"model_key.deleted",
+	"sandbox_secret.updated",
+	"sandbox_secret.deleted",
+	"webhook.created",
+	"webhook.updated",
+	"webhook.deleted",
+	"agent.created",
+	"agent.updated",
+	"agent.deleted",
+	"agent.version_published",
+	"agent.rollout_updated",
+	"smith.created",
+	"smith.updated",
+	"smith.deleted",
+	"skill.created",
+	"skill.updated",
+	"skill.version_created",
+	"skill.version_deleted",
+	"skill.deleted",
 ] as const;
 
 export const eventType = z.enum(EVENT_TYPES);
