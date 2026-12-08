@@ -82,7 +82,7 @@
     },
     "packages/sdk": {
       "name": "@ingram-cloud/sdk",
-      "version": "2.6.1",
+      "version": "2.7.0",
       "dependencies": {
         "zod": "^4.6.7",
       },
