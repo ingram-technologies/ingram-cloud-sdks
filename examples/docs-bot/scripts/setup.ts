@@ -196,7 +196,11 @@ for (let i = 0; i < 120; i++) {
 			return { data: p.data, next: oai(p) };
 		})
 	).filter((f) => uploaded.has(f.id));
-	if (files.every((f) => f.status !== "in_progress")) break;
+	if (
+		files.length === uploaded.size &&
+		files.every((f) => f.status !== "in_progress")
+	)
+		break;
 	await new Promise((r) => setTimeout(r, 2000));
 }
 const failed = files.filter((f) => f.status === "failed" || f.status === "cancelled");
@@ -206,7 +210,7 @@ console.error(
 for (const f of failed)
 	console.error(`  ${f.id}: ${f.status} ${f.last_error?.code ?? ""}`);
 if (failed.length) throw new Error("Some pages failed indexing; rerun to retry");
-if (files.some((f) => f.status === "in_progress"))
+if (files.filter((f) => f.status === "completed").length !== uploaded.size)
 	throw new Error(
 		"Indexing is still running after 4 minutes; rerun setup to continue",
 	);
