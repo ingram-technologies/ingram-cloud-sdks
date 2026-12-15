@@ -11,6 +11,8 @@ import { readdir, readFile } from "node:fs/promises";
 const MODEL = process.env.IC_MODEL ?? "openai.gpt-6.1-sol";
 const SITE = "https://cloud.ingram.tech";
 const STORE_NAME = "docs-bot";
+// Every file this script uploads carries the prefix, so it only ever deletes its own.
+const FILE_PREFIX = "docs-bot--";
 const AGENT_SLUG = "docs-bot";
 const SMITH_EXTERNAL_ID = "docs-bot";
 
@@ -141,39 +143,75 @@ const pages = await loadDocs(process.argv[2] ?? process.env.DOCS_DIR);
 if (!pages.length) throw new Error("No docs pages found");
 const docs = [...pages, ...(await loadSitePages())];
 
+// Fetch every page of a list. `next` is the cursor for the following page, or null.
+async function all<T>(
+	page: (cursor?: string) => Promise<{ data: T[]; next: string | null }>,
+): Promise<T[]> {
+	const out: T[] = [];
+	let cursor: string | undefined;
+	do {
+		const p = await page(cursor);
+		out.push(...p.data);
+		cursor = p.next ?? undefined;
+	} while (cursor);
+	return out;
+}
+const oai = (p: { data: unknown[]; has_more: boolean; last_id: string | null }) =>
+	p.has_more ? p.last_id : null;
+
 // Store: reuse by name.
-const stores = await ic.vectorStores.list({ limit: 100 });
+const stores = await all(async (after) => {
+	const p = await ic.vectorStores.list({ limit: 100, after });
+	return { data: p.data, next: oai(p) };
+});
 const store =
-	stores.data.find((s) => s.name === STORE_NAME) ??
+	stores.find((s) => s.name === STORE_NAME) ??
 	(await ic.vectorStores.create({ name: STORE_NAME }));
 
-// Files: replace same-named uploads so a rerun refreshes the content, and drop
-// site pages no longer listed (the "site-" prefix marks them as this script's).
-const existing = await ic.files.list({ limit: 100 });
-const names = new Set(docs.map((d) => d.filename));
-for (const f of existing.data)
-	if (names.has(f.filename) || f.filename.startsWith("site-"))
-		await ic.files.delete(f.id);
+// Files: upload the new set first, so the store keeps answering during a refresh,
+// then delete this script's earlier uploads (which also prunes removed pages).
+// A run that fails halfway leaves extra files of its own; the next run removes them.
+const previous = (
+	await all(async (after) => {
+		const p = await ic.files.list({ limit: 100, after });
+		return { data: p.data, next: oai(p) };
+	})
+).filter((f) => f.filename.startsWith(FILE_PREFIX));
+const uploaded = new Set<string>();
 for (const doc of docs) {
 	const file = await ic.files.upload(
 		new Blob([doc.text], { type: "text/markdown" }),
-		{ filename: doc.filename },
+		{ filename: FILE_PREFIX + doc.filename },
 	);
+	uploaded.add(file.id);
 	await ic.vectorStores.files.create(store.id, { file_id: file.id });
 }
 
-// Indexing is asynchronous: wait until every file is searchable or failed.
+// Indexing is asynchronous: wait until each new file is searchable or failed.
 let files: ICVectorStoreFile[] = [];
 for (let i = 0; i < 120; i++) {
-	files = (await ic.vectorStores.files.list(store.id, { limit: 100 })).data;
+	files = (
+		await all(async (after) => {
+			const p = await ic.vectorStores.files.list(store.id, { limit: 100, after });
+			return { data: p.data, next: oai(p) };
+		})
+	).filter((f) => uploaded.has(f.id));
 	if (files.every((f) => f.status !== "in_progress")) break;
 	await new Promise((r) => setTimeout(r, 2000));
 }
-const failed = files.filter((f) => f.status !== "completed");
-console.error(`indexed ${files.length - failed.length}/${files.length} pages`);
+const failed = files.filter((f) => f.status === "failed" || f.status === "cancelled");
+console.error(
+	`indexed ${files.filter((f) => f.status === "completed").length}/${uploaded.size} pages`,
+);
 for (const f of failed)
 	console.error(`  ${f.id}: ${f.status} ${f.last_error?.code ?? ""}`);
-if (failed.length) throw new Error("Some pages failed indexing");
+if (failed.length) throw new Error("Some pages failed indexing; rerun to retry");
+if (files.some((f) => f.status === "in_progress"))
+	throw new Error(
+		"Indexing is still running after 4 minutes; rerun setup to continue",
+	);
+
+for (const f of previous) await ic.files.delete(f.id);
 
 // Agent: file_search over this store only, memory off so one smith serves every visitor.
 const config = {
@@ -184,8 +222,11 @@ const config = {
 	mcp_servers: [],
 	auto_memory: false,
 };
-const agents = await ic.agents.list({ limit: 100 });
-let agent = agents.data.find((a) => a.slug === AGENT_SLUG);
+const agents = await all(async (cursor) => {
+	const p = await ic.agents.list({ limit: 100, cursor });
+	return { data: p.data, next: p.next_cursor };
+});
+let agent = agents.find((a) => a.slug === AGENT_SLUG);
 agent = agent
 	? await ic.agents.update(agent.id, config)
 	: await ic.agents.create({ name: "Docs bot", slug: AGENT_SLUG, ...config });
@@ -193,7 +234,10 @@ const version = await ic.agents.versions.publish(agent.id, { note: "docs-bot set
 await ic.agents.rollout(agent.id, { version: version.version, percent: 100 });
 
 // Smith: one, shared by every visitor.
-const smiths = await ic.smiths.list({ external_id: SMITH_EXTERNAL_ID });
+const smiths = await ic.smiths.list({
+	external_id: SMITH_EXTERNAL_ID,
+	agent_id: agent.id,
+});
 const smith =
 	smiths.data[0] ??
 	(await ic.smiths.create({ external_id: SMITH_EXTERNAL_ID, agent_id: agent.id }));

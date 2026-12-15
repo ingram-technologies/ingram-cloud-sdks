@@ -4,67 +4,135 @@ import { z } from "zod";
 
 const LIMIT = 10; // requests per window, per IP
 const WINDOW_MS = 60_000;
+export const MAX_KEYS = 10_000;
 // shortcut: in-memory, per instance; use a shared store when deployed on more than one instance
 const hits = new Map<string, number[]>();
 
-function rateLimited(ip: string): boolean {
-	const now = Date.now();
+export function rateLimited(ip: string, now = Date.now()): boolean {
+	if (hits.size >= MAX_KEYS && !hits.has(ip)) {
+		for (const [key, times] of hits)
+			if (now - times[times.length - 1] >= WINDOW_MS) hits.delete(key);
+		if (hits.size >= MAX_KEYS) return true; // full of live keys: refuse new ones
+	}
 	const recent = (hits.get(ip) ?? []).filter((t) => now - t < WINDOW_MS);
 	recent.push(now);
 	hits.set(ip, recent);
 	return recent.length > LIMIT;
 }
 
-// The browser resends the whole conversation every turn, so it is bounded here:
-// only text travels upstream, a visitor's message is capped, and only the last
-// turns are kept. Earlier assistant replies are trimmed, never refused, so a long
-// answer cannot make the next question fail.
+// The browser resends the whole conversation every turn, so each request is
+// bounded here. The body is read with a byte cap, only text parts travel
+// upstream, and only the newest turns that fit the budget are kept. Old
+// messages are trimmed, never refused, so a long history cannot lock the chat;
+// only the newest question is refused if it is too long.
+export const MAX_BODY = 100_000; // bytes
+export const MAX_QUESTION = 2000; // characters in the newest question
 const KEEP_MESSAGES = 10;
-const TextPart = z.object({ type: z.literal("text"), text: z.string() });
+const MAX_PARTS = 4;
+const MAX_TOTAL = 12_000; // characters sent upstream per request
+
 const Body = z.object({
 	messages: z
 		.array(
-			z.discriminatedUnion("role", [
-				z.object({
-					id: z.string(),
-					role: z.literal("user"),
-					parts: z
-						.array(TextPart.extend({ text: z.string().max(2000) }))
-						.min(1)
-						.max(4),
-				}),
-				// An assistant message may carry tool and step parts too; only its text is kept.
-				z.object({
-					id: z.string(),
-					role: z.literal("assistant"),
-					parts: z.array(z.looseObject({ type: z.string() })).max(50),
-				}),
-			]),
+			z.object({
+				id: z.string(),
+				role: z.enum(["user", "assistant"]),
+				parts: z.array(z.looseObject({ type: z.string() })),
+			}),
 		)
-		.min(1)
-		.max(100),
+		.min(1),
 });
+const TextPart = z.object({ type: z.literal("text"), text: z.string() });
 
-function toUpstream(messages: z.infer<typeof Body>["messages"]): UIMessage[] {
-	return messages.slice(-KEEP_MESSAGES).map((m) => ({
+export class TooLarge extends Error {}
+
+// Stops reading at MAX_BODY: content-length can be absent or false.
+export async function readJson(req: Request): Promise<unknown> {
+	const reader = req.body?.getReader();
+	if (!reader) return null;
+	const decoder = new TextDecoder();
+	let size = 0;
+	let text = "";
+	for (;;) {
+		const { done, value } = await reader.read();
+		if (done) break;
+		size += value.length;
+		if (size > MAX_BODY) {
+			await reader.cancel();
+			throw new TooLarge();
+		}
+		text += decoder.decode(value, { stream: true });
+	}
+	try {
+		return JSON.parse(text + decoder.decode());
+	} catch {
+		return null;
+	}
+}
+
+const textOf = (parts: { type: string }[]) =>
+	parts
+		.flatMap((p) => {
+			const t = TextPart.safeParse(p);
+			return t.success ? [t.data.text] : [];
+		})
+		.slice(0, MAX_PARTS)
+		.join("\n");
+
+export function prepare(raw: unknown): { messages: UIMessage[] } | { error: string } {
+	const body = Body.safeParse(raw);
+	if (!body.success) return { error: "That request was not understood." };
+	const recent = body.data.messages.slice(-KEEP_MESSAGES).map((m) => ({
 		id: m.id,
 		role: m.role,
-		parts: m.parts.flatMap((p) => {
-			const text = TextPart.safeParse(p);
-			return text.success
-				? [{ type: "text" as const, text: text.data.text.slice(0, 4000) }]
-				: [];
-		}),
+		text: textOf(m.parts),
 	}));
+	const last = recent[recent.length - 1];
+	if (last.role !== "user" || !last.text.trim())
+		return { error: "Ask a question first." };
+	if (last.text.length > MAX_QUESTION)
+		return {
+			error: `That question is too long. Keep it under ${MAX_QUESTION} characters.`,
+		};
+
+	const kept: typeof recent = [];
+	let total = 0;
+	for (const m of recent.toReversed()) {
+		const text = m.text.slice(0, MAX_QUESTION);
+		if (!text) continue;
+		total += text.length;
+		if (kept.length && total > MAX_TOTAL) break;
+		kept.unshift({ ...m, text });
+	}
+	while (kept[0].role === "assistant") kept.shift();
+	return {
+		messages: kept.map((m) => ({
+			id: m.id,
+			role: m.role,
+			parts: [{ type: "text" as const, text: m.text }],
+		})),
+	};
 }
 
 export async function handleChat(req: Request) {
 	const ip = req.headers.get("x-forwarded-for")?.split(",")[0].trim() ?? "local";
 	if (rateLimited(ip))
-		return Response.json({ error: "Too many requests" }, { status: 429 });
+		return Response.json(
+			{
+				error: "That was a lot of questions in a minute. Wait a moment, then ask again.",
+			},
+			{ status: 429 },
+		);
 
-	const body = Body.safeParse(await req.json().catch(() => null));
-	if (!body.success) return Response.json({ error: "Invalid body" }, { status: 400 });
+	let raw: unknown;
+	try {
+		raw = await readJson(req);
+	} catch {
+		return Response.json({ error: "That request was too large." }, { status: 413 });
+	}
+	const prepared = prepare(raw);
+	if ("error" in prepared)
+		return Response.json({ error: prepared.error }, { status: 400 });
 
 	// The tenant token stays here. Memory is off on the agent, so one shared smith
 	// serves concurrent visitors and the full message list is the only context.
@@ -81,7 +149,7 @@ export async function handleChat(req: Request) {
 	});
 	const result = streamText({
 		model: ingram(""),
-		messages: await convertToModelMessages(toUpstream(body.data.messages)),
+		messages: await convertToModelMessages(prepared.messages),
 	});
 	return result.toUIMessageStreamResponse();
 }

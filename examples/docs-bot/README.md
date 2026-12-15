@@ -14,7 +14,8 @@ A chatbot that answers questions about Ingram Cloud from its public documentatio
 - The agent's instructions are assumed public: visitors will make it recite them, so they hold nothing secret.
 - Search-only tool: the agent has `file_search` over one store and no MCP servers, connections or other hosted tools.
 - The token stays on the server and never reaches the browser.
-- Requests are rate-limited per IP and the body is validated with Zod and size-bounded.
+- Requests are rate-limited per IP. The body is read with a byte cap, and each request is trimmed to the last few messages and a character budget, assistant messages included, so a visitor cannot send the model an oversized prompt. A too-long newest question is refused with a reason; old history is trimmed, never refused.
+- Rate limit key: the first `x-forwarded-for` entry. That is only trustworthy behind a proxy that sets the header (Vercel does); anywhere else a visitor can pick it. The counters are in memory, per instance, and capped at 10,000 keys.
 - Set a project budget in the Ingram Cloud console so runs are blocked past it, whatever the traffic.
 - Memory is off (`auto_memory: false`). The visitor's browser sends the full conversation each turn, so one shared smith can serve concurrent visitors without sharing anything between them.
 
@@ -22,7 +23,7 @@ A chatbot that answers questions about Ingram Cloud from its public documentatio
 
 1. `bun install`
 2. Copy `.env.example` to `.env.local` and set `IC_TOKEN` to a tenant-admin token for your project. For a local API, also set `IC_BASE_URL`.
-3. `bun run setup`, then put the `IC_SMITH_ID` it prints in `.env.local`. Rerunning refreshes the docs and the agent and reuses the smith.
+3. `bun run setup`, then put the `IC_SMITH_ID` it prints in `.env.local`. Rerunning uploads the docs again, then deletes only the files an earlier run uploaded (names start with `docs-bot--`), updates the agent and reuses the smith. It is safe to rerun after a failure.
 
 Setup indexes the docs pages `https://cloud.ingram.tech/llms.txt` lists and the public site pages named in `SITE_PAGES` (pricing, trust, legal). `bun run setup ./docs` takes the docs from a local folder of `*.md` files instead. `IC_MODEL` picks the agent's model.
 
@@ -34,6 +35,6 @@ bun run dev
 
 Open <http://localhost:3000>.
 
-`bun run typecheck` checks the types.
+`bun run typecheck` checks the types and `bun run test` runs the request-limit tests.
 
-The rate limit is in memory, per instance. Use a shared store when you deploy on more than one instance.
+Use a shared store for the rate limit when you deploy on more than one instance.

@@ -23,3 +23,6 @@ jobs:
             - run: bun run build
             - run: bun run typecheck
             - run: bun run test
+            - run: bun install --frozen-lockfile --cwd examples/docs-bot
+            - run: bun run --cwd examples/docs-bot typecheck
+            - run: bun run --cwd examples/docs-bot test

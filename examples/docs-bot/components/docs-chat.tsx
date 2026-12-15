@@ -3,6 +3,16 @@ import { useChat } from "@ai-sdk/react";
 import { DefaultChatTransport } from "ai";
 import { useState } from "react";
 
+// The route answers a refused request with {"error": "<reason for the visitor>"}.
+function reason(message: string): string | undefined {
+	try {
+		const { error } = JSON.parse(message);
+		return typeof error === "string" ? error : undefined;
+	} catch {
+		return undefined;
+	}
+}
+
 // Self-contained: sizes to its container and inherits text color and font, so it
 // is an inline block, a search box that grows into a conversation below it; it sits in any page, light or dark. `api` is the route that streams the reply.
 export function DocsChat({ api = "/api/chat" }: { api?: string }) {
@@ -26,6 +36,7 @@ export function DocsChat({ api = "/api/chat" }: { api?: string }) {
 			>
 				<input
 					value={input}
+					maxLength={2000}
 					onChange={(e) => setInput(e.target.value)}
 					placeholder="How do I create a smith?"
 					style={{
@@ -71,9 +82,8 @@ export function DocsChat({ api = "/api/chat" }: { api?: string }) {
 			))}
 			{error && (
 				<p role="alert" style={{ color: "#ef4444" }}>
-					{error.message.includes("Too many")
-						? "That was a lot of questions in a minute. Wait a moment, then ask again."
-						: "The assistant could not answer just now. Ask again in a moment."}
+					{reason(error.message) ??
+						"The assistant could not answer just now. Ask again in a moment."}
 				</p>
 			)}
 		</div>
