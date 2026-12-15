@@ -76,4 +76,12 @@ describe("rateLimited", () => {
 		expect(rateLimited("new", t)).toBe(true);
 		expect(rateLimited("new", t + 60_000)).toBe(false);
 	});
+
+	it("does not count refused requests, so a visitor who keeps trying gets back in", () => {
+		const t = 2_000_000;
+		for (let i = 0; i < 10; i++) rateLimited("eager", t);
+		for (let i = 0; i < 100; i++)
+			expect(rateLimited("eager", t + 30_000)).toBe(true);
+		expect(rateLimited("eager", t + 60_000)).toBe(false);
+	});
 });

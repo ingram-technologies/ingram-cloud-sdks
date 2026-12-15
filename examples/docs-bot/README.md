@@ -15,7 +15,7 @@ A chatbot that answers questions about Ingram Cloud from its public documentatio
 - Search-only tool: the agent has `file_search` over one store and no MCP servers, connections or other hosted tools.
 - The token stays on the server and never reaches the browser.
 - Requests are rate-limited per IP. The body is read with a byte cap, and each request is trimmed to the last few messages and a character budget, assistant messages included, so a visitor cannot send the model an oversized prompt. A too-long newest question is refused with a reason; old history is trimmed, never refused.
-- Rate limit key: the first `x-forwarded-for` entry. That is only trustworthy behind a proxy that sets the header (Vercel does); anywhere else a visitor can pick it. The counters are in memory, per instance, and capped at 10,000 keys.
+- Rate limit key: the first `x-forwarded-for` entry. That is only trustworthy behind a proxy that sets the header (Vercel does); anywhere else a visitor can pick it, which gets around the limit and can fill the counters so that new visitors are refused for a minute. There, take the address from your own proxy instead. The counters are in memory, per instance, and capped at 10,000 keys.
 - Set a project budget in the Ingram Cloud console so runs are blocked past it, whatever the traffic.
 - Memory is off (`auto_memory: false`). The visitor's browser sends the full conversation each turn, so one shared smith can serve concurrent visitors without sharing anything between them.
 

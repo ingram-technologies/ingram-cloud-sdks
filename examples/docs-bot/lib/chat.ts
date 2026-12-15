@@ -15,9 +15,11 @@ export function rateLimited(ip: string, now = Date.now()): boolean {
 		if (hits.size >= MAX_KEYS) return true; // full of live keys: refuse new ones
 	}
 	const recent = (hits.get(ip) ?? []).filter((t) => now - t < WINDOW_MS);
-	recent.push(now);
+	// A refused request is not stored, so a flood cannot grow the list.
+	const refused = recent.length >= LIMIT;
+	if (!refused) recent.push(now);
 	hits.set(ip, recent);
-	return recent.length > LIMIT;
+	return refused;
 }
 
 // The browser resends the whole conversation every turn, so each request is
