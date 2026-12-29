@@ -136,7 +136,7 @@ export async function handleChat(req: Request) {
 	if ("error" in prepared)
 		return Response.json({ error: prepared.error }, { status: 400 });
 
-	// The tenant token stays here. Memory is off on the agent, so one shared smith
+	// The token stays here. Memory is off on the agent, so one shared smith
 	// serves concurrent visitors and the full message list is the only context.
 	const { IC_TOKEN, IC_SMITH_ID } = process.env;
 	if (!IC_TOKEN || !IC_SMITH_ID)

@@ -35,6 +35,21 @@ bun run dev
 
 Open <http://localhost:3000>.
 
+## Deploy
+
+The chat route only starts runs, so do not deploy the token you ran setup with. Mint a key limited to `runs:write` and set that as `IC_TOKEN` on the server:
+
+```bash
+# Authorization: tenant-admin token (server-side only)
+curl https://api.cloud.ingram.tech/v1/tenant/tokens \
+  -H "Authorization: Bearer $IC_TOKEN" \
+  -H "IC-Api-Version: 2026-05-01" \
+  -H "Content-Type: application/json" \
+  -d '{ "scope": "admin", "permissions": ["runs:write"], "name": "docs bot" }'
+```
+
+It does not expire, and it cannot read or change files, agents, smiths or tokens. It can still start a run on any smith in its project, so give the bot a project of its own. A smith token would be bound to the one smith, but it lasts at most 24 hours.
+
 `bun run typecheck` checks the types and `bun run test` runs the request-limit tests.
 
 Use a shared store for the rate limit when you deploy on more than one instance.
