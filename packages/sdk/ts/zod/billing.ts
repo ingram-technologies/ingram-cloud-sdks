@@ -118,9 +118,15 @@ export const ConfirmOut = z
 	.object({ credited: z.boolean(), payment_status: z.string() })
 	.meta({ id: "ConfirmOut" });
 
-/** Add a card with no charge (Stripe setup-mode Checkout); on success it unlocks
- *  the one-time welcome credit. Same return-url contract as checkout. */
-export const SetupIn = z.object({ return_url: z.string() }).meta({ id: "SetupIn" });
+/** Start an organization's first payment: 5 in `currency`, which becomes the
+ *  wallet's currency, plus the one-time welcome credit of 10 once it clears. Same
+ *  return-url contract as checkout. */
+export const SetupIn = z
+	.object({
+		return_url: z.string(),
+		currency: z.enum(["eur", "usd"]),
+	})
+	.meta({ id: "SetupIn" });
 
 export const SetupOut = z.object({ url: z.string() }).meta({ id: "SetupOut" });
 
