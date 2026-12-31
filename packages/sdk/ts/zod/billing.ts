@@ -22,6 +22,8 @@ export const BalanceOut = z
 		/** ISO-4217, lower-case. Clients format `balance_cents` in this currency. */
 		currency: z.string(),
 		balance_cents: z.number().int(),
+		/** Existing wallets keep their currency even when the balance reaches zero. */
+		has_wallet: z.boolean(),
 		/** Whether the org has a Stripe Customer yet (materialized on first payment). */
 		stripe_customer: z.boolean(),
 	})
